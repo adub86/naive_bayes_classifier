@@ -1,0 +1,183 @@
+import math
+import pytest
+import pandas as pd
+from spam_classifier import (
+    load_data,
+    clean_text,
+    _clean_message,
+    train_test_split,
+    build_word_counts,
+    build_model,
+    word_prob,
+    classify,
+)
+
+
+# ── Fixtures ─────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def sample_df():
+    """Minimal labeled DataFrame for testing."""
+    return pd.DataFrame({
+        'label': ['ham', 'ham', 'ham', 'spam', 'spam'],
+        'text': [
+            'hello world',
+            'good morning world',
+            'hello good day',
+            'free money now',
+            'win free prize',
+        ],
+    })
+
+
+@pytest.fixture
+def sample_model(sample_df):
+    """Model built from sample_df."""
+    return build_model(sample_df)
+
+
+# ── clean_text / _clean_message ──────────────────────────────────────────────
+
+def test_clean_text_lowercase():
+    df = pd.DataFrame({'text': ['HELLO World']})
+    result = clean_text(df, 'text')
+    assert result['text'].iloc[0] == 'hello world'
+
+
+def test_clean_text_removes_punctuation():
+    df = pd.DataFrame({'text': ['hello!! world... 123']})
+    result = clean_text(df, 'text')
+    assert result['text'].iloc[0] == 'hello world '
+
+
+def test_clean_text_does_not_mutate_original():
+    df = pd.DataFrame({'text': ['HELLO']})
+    clean_text(df, 'text')
+    assert df['text'].iloc[0] == 'HELLO'
+
+
+def test_clean_message_helper():
+    assert _clean_message("Hello, World! 123") == "hello world "
+
+
+# ── build_word_counts ────────────────────────────────────────────────────────
+
+def test_build_word_counts():
+    df = pd.DataFrame({'text': ['a b a', 'b c']})
+    counts = build_word_counts(df, 'text')
+    assert counts == {'a': 2, 'b': 2, 'c': 1}
+
+
+def test_build_word_counts_returns_dict():
+    df = pd.DataFrame({'text': ['hello']})
+    counts = build_word_counts(df, 'text')
+    assert type(counts) is dict
+
+
+# ── word_prob ────────────────────────────────────────────────────────────────
+
+def test_word_prob_known_word():
+    dictionary = {'cat': 3, 'dog': 2}
+    result = word_prob('cat', dictionary, n_words=5, vocab_size=10)
+    assert result == pytest.approx(4 / 15)
+
+
+def test_word_prob_unknown_word():
+    dictionary = {'cat': 3, 'dog': 2}
+    result = word_prob('fish', dictionary, n_words=5, vocab_size=10)
+    assert result == pytest.approx(1 / 15)
+
+
+# ── classify ─────────────────────────────────────────────────────────────────
+
+def test_classify_spam_like_message(sample_model):
+    assert classify("free money", sample_model) == 'spam'
+
+
+def test_classify_ham_like_message(sample_model):
+    assert classify("hello good morning", sample_model) == 'ham'
+
+
+def test_classify_empty_message(sample_model):
+    assert classify("", sample_model) == 'ham'
+
+
+def test_classify_punctuation_only(sample_model):
+    assert classify("!!??...", sample_model) == 'ham'
+
+
+def test_classify_single_word(sample_model):
+    assert classify("hello", sample_model) == 'ham'
+
+
+def test_classify_unknown_words(sample_model):
+    result = classify("xyzzy foobarbaz", sample_model)
+    assert result in ('ham', 'spam')
+
+
+def test_classify_cleans_raw_input(sample_model):
+    """Verify classify() applies the same cleaning as clean_text()."""
+    assert classify("FREE!!! MONEY!!!", sample_model) == 'spam'
+
+
+# ── train_test_split ─────────────────────────────────────────────────────────
+
+def test_train_test_split_ratio():
+    df = pd.DataFrame({'label': ['ham'] * 10, 'text': ['x'] * 10})
+    train, test = train_test_split(df, train_frac=0.8)
+    assert len(train) == 8
+    assert len(test) == 2
+
+
+def test_train_test_split_reproducibility():
+    df = pd.DataFrame({'label': ['ham'] * 10, 'text': ['x'] * 10})
+    train1, _ = train_test_split(df, random_state=42)
+    train2, _ = train_test_split(df, random_state=42)
+    assert list(train1.index) == list(train2.index)
+
+
+def test_train_test_split_no_overlap():
+    df = pd.DataFrame({'label': ['ham'] * 10, 'text': ['x'] * 10})
+    train, test = train_test_split(df)
+    assert set(train.index) & set(test.index) == set()
+
+
+# ── load_data ────────────────────────────────────────────────────────────────
+
+def test_load_data_columns():
+    df = load_data("spam.csv")
+    assert list(df.columns) == ['label', 'text']
+    assert set(df['label'].unique()) == {'ham', 'spam'}
+
+
+def test_load_data_missing_file():
+    with pytest.raises(FileNotFoundError):
+        load_data("nonexistent.csv")
+
+
+def test_load_data_bad_columns(tmp_path):
+    csv_path = tmp_path / "bad.csv"
+    csv_path.write_text("col_a,col_b\n1,2\n")
+    with pytest.raises(ValueError, match="Expected columns"):
+        load_data(str(csv_path))
+
+
+# ── build_model ──────────────────────────────────────────────────────────────
+
+def test_build_model_empty_data():
+    empty_df = pd.DataFrame(columns=['label', 'text'])
+    with pytest.raises(ValueError, match="Training data is empty"):
+        build_model(empty_df)
+
+
+def test_build_model_keys(sample_df):
+    model = build_model(sample_df)
+    expected_keys = {'spam_dict', 'ham_dict', 'spam_n_words', 'ham_n_words',
+                     'vocab_size', 'p_spam', 'p_ham'}
+    assert set(model.keys()) == expected_keys
+
+
+def test_build_model_priors(sample_df):
+    model = build_model(sample_df)
+    assert model['p_spam'] == pytest.approx(2 / 5)
+    assert model['p_ham'] == pytest.approx(3 / 5)

@@ -1,5 +1,6 @@
 import re
 import math
+from collections import Counter
 import pandas as pd
 
 
@@ -7,15 +8,21 @@ import pandas as pd
 def load_data(path: str) -> pd.DataFrame:
     '''Loads and renames the SMS spam dataset.'''
     df = pd.read_csv(path, encoding="latin-1")
+    if not {'v1', 'v2'}.issubset(df.columns):
+        raise ValueError(f"Expected columns 'v1' and 'v2', got: {list(df.columns)}")
     return df[['v1', 'v2']].rename(columns={'v1': 'label', 'v2': 'text'})
 
 
 # ── 2. Preprocess ─────────────────────────────────────────────────────────────
+def _clean_message(message: str) -> str:
+    '''Lowercases and removes non-letter characters from a single message.'''
+    return re.sub(r'[^a-z\s]', '', message.lower())
+
+
 def clean_text(df: pd.DataFrame, col: str) -> pd.DataFrame:
     '''Converts col to lowercase, removes non-letter characters, returns a copy.'''
     df = df.copy()
-    df[col] = df[col].str.lower()
-    df[col] = df[col].apply(lambda x: re.sub(r'[^a-z\s]', '', x))
+    df[col] = df[col].apply(_clean_message)
     return df
 
 
@@ -30,15 +37,16 @@ def train_test_split(df: pd.DataFrame, train_frac: float = 0.8, random_state: in
 # ── 4. Build word counts ──────────────────────────────────────────────────────
 def build_word_counts(df: pd.DataFrame, col: str) -> dict:
     '''Builds a word frequency dictionary from a text column.'''
-    counts = {}
+    counts: Counter = Counter()
     for row in df[col]:
-        for word in row.split():
-            counts[word] = counts.get(word, 0) + 1
-    return counts
+        counts.update(row.split())
+    return dict(counts)
 
 
 def build_model(train_df: pd.DataFrame) -> dict:
     '''Builds all counts and priors needed for classification.'''
+    if train_df.empty:
+        raise ValueError("Training data is empty.")
     spam_df = train_df[train_df['label'] == 'spam']
     ham_df  = train_df[train_df['label'] == 'ham']
 
@@ -64,7 +72,9 @@ def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int) -> flo
 
 def classify(message: str, model: dict) -> str:
     '''Classifies a message as spam or ham using Naive Bayes with Laplace smoothing.'''
-    words = message.lower().split()
+    words = _clean_message(message).split()
+    if not words:
+        return 'ham'
     log_prob_spam = math.log(model['p_spam'])
     log_prob_ham  = math.log(model['p_ham'])
     for word in words:
