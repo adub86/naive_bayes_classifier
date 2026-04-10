@@ -10,6 +10,8 @@ from spam_classifier import (
     build_model,
     word_prob,
     classify,
+    confusion_matrix,
+    evaluate,
 )
 
 
@@ -181,3 +183,44 @@ def test_build_model_priors(sample_df):
     model = build_model(sample_df)
     assert model['p_spam'] == pytest.approx(2 / 5)
     assert model['p_ham'] == pytest.approx(3 / 5)
+
+
+# ── confusion_matrix / evaluate ─────────────────────────────────────────────
+
+def test_confusion_matrix_counts(sample_df, sample_model):
+    cm = confusion_matrix(sample_df, sample_model)
+    assert cm['tp'] + cm['fn'] == sum(sample_df['label'] == 'spam')
+    assert cm['tn'] + cm['fp'] == sum(sample_df['label'] == 'ham')
+
+
+def test_confusion_matrix_perfect():
+    """A model that memorizes training data should get near-perfect scores."""
+    df = pd.DataFrame({
+        'label': ['spam', 'spam', 'ham', 'ham'],
+        'text': ['free money', 'win prize', 'hello friend', 'good morning'],
+    })
+    model = build_model(df)
+    cm = confusion_matrix(df, model)
+    assert cm['tp'] == 2
+    assert cm['tn'] == 2
+    assert cm['fp'] == 0
+    assert cm['fn'] == 0
+
+
+def test_evaluate_returns_metrics(sample_df, sample_model):
+    result = evaluate(sample_df, sample_model)
+    for key in ('accuracy', 'precision', 'recall', 'f1', 'tp', 'fp', 'tn', 'fn'):
+        assert key in result
+
+
+def test_evaluate_perfect_scores():
+    df = pd.DataFrame({
+        'label': ['spam', 'spam', 'ham', 'ham'],
+        'text': ['free money', 'win prize', 'hello friend', 'good morning'],
+    })
+    model = build_model(df)
+    result = evaluate(df, model)
+    assert result['accuracy'] == pytest.approx(1.0)
+    assert result['precision'] == pytest.approx(1.0)
+    assert result['recall'] == pytest.approx(1.0)
+    assert result['f1'] == pytest.approx(1.0)

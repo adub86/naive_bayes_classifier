@@ -84,18 +84,40 @@ def classify(message: str, model: dict) -> str:
 
 
 # ── 6. Evaluate ───────────────────────────────────────────────────────────────
-def evaluate(df: pd.DataFrame, model: dict) -> None:
-    '''Prints overall accuracy, spam recall, and ham recall.'''
+def confusion_matrix(df: pd.DataFrame, model: dict) -> dict:
+    '''Returns TP, FP, TN, FN counts for spam (positive class) vs ham (negative).'''
     df = df.copy()
     df['predicted'] = df['text'].apply(lambda x: classify(x, model))
 
-    overall  = sum(df['predicted'] == df['label']) / df.shape[0]
-    spam_rec = sum(df[df['label']=='spam']['predicted'] == 'spam') / sum(df['label'] == 'spam')
-    ham_rec  = sum(df[df['label']=='ham']['predicted']  == 'ham')  / sum(df['label'] == 'ham')
+    tp = int(sum((df['label'] == 'spam') & (df['predicted'] == 'spam')))
+    fp = int(sum((df['label'] == 'ham')  & (df['predicted'] == 'spam')))
+    tn = int(sum((df['label'] == 'ham')  & (df['predicted'] == 'ham')))
+    fn = int(sum((df['label'] == 'spam') & (df['predicted'] == 'ham')))
 
-    print(f"Overall accuracy : {overall:.1%}")
-    print(f"Spam recall      : {spam_rec:.1%}")
-    print(f"Ham recall       : {ham_rec:.1%}")
+    return {'tp': tp, 'fp': fp, 'tn': tn, 'fn': fn}
+
+
+def evaluate(df: pd.DataFrame, model: dict) -> dict:
+    '''Prints accuracy, precision, recall, F1, and a confusion matrix table.'''
+    cm = confusion_matrix(df, model)
+    tp, fp, tn, fn = cm['tp'], cm['fp'], cm['tn'], cm['fn']
+
+    accuracy  = (tp + tn) / (tp + fp + tn + fn)
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall    = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1        = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+
+    print(f"Accuracy  : {accuracy:.1%}")
+    print(f"Precision : {precision:.1%}")
+    print(f"Recall    : {recall:.1%}")
+    print(f"F1 Score  : {f1:.1%}")
+    print()
+    print("Confusion Matrix:")
+    print(f"                 Predicted Ham  Predicted Spam")
+    print(f"  Actual Ham     {tn:>12}  {fp:>14}")
+    print(f"  Actual Spam    {fn:>12}  {tp:>14}")
+
+    return {'accuracy': accuracy, 'precision': precision, 'recall': recall, 'f1': f1, **cm}
 
 
 # ── 7. Main ───────────────────────────────────────────────────────────────────
