@@ -5,6 +5,7 @@ from spam_classifier import (
     load_data,
     clean_text,
     _clean_message,
+    STOP_WORDS,
     train_test_split,
     build_word_counts,
     build_model,
@@ -19,14 +20,14 @@ from spam_classifier import (
 
 @pytest.fixture
 def sample_df():
-    """Minimal labeled DataFrame for testing."""
+    """Minimal labeled DataFrame (pre-cleaned, no stop words)."""
     return pd.DataFrame({
         'label': ['ham', 'ham', 'ham', 'spam', 'spam'],
         'text': [
             'hello world',
             'good morning world',
             'hello good day',
-            'free money now',
+            'free money cash',
             'win free prize',
         ],
     })
@@ -49,7 +50,7 @@ def test_clean_text_lowercase():
 def test_clean_text_removes_punctuation():
     df = pd.DataFrame({'text': ['hello!! world... 123']})
     result = clean_text(df, 'text')
-    assert result['text'].iloc[0] == 'hello world '
+    assert result['text'].iloc[0] == 'hello world'
 
 
 def test_clean_text_does_not_mutate_original():
@@ -59,7 +60,16 @@ def test_clean_text_does_not_mutate_original():
 
 
 def test_clean_message_helper():
-    assert _clean_message("Hello, World! 123") == "hello world "
+    assert _clean_message("Hello, World! 123") == "hello world"
+
+
+def test_clean_message_removes_stop_words():
+    assert _clean_message("I am going to the store") == "going store"
+
+
+def test_stop_words_contains_common_words():
+    for word in ('the', 'a', 'is', 'and', 'to', 'of', 'in', 'it'):
+        assert word in STOP_WORDS
 
 
 # ── build_word_counts ────────────────────────────────────────────────────────

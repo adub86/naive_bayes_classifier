@@ -14,9 +14,23 @@ def load_data(path: str) -> pd.DataFrame:
 
 
 # ── 2. Preprocess ─────────────────────────────────────────────────────────────
+STOP_WORDS = frozenset(
+    'i me my myself we our ours ourselves you your yours yourself yourselves '
+    'he him his himself she her hers herself it its itself they them their '
+    'theirs themselves what which who whom this that these those am is are was '
+    'were be been being have has had having do does did doing a an the and but '
+    'if or because as until while of at by for with about against between '
+    'through during before after above below to from up down in out on off '
+    'over under again further then once here there when where why how all any '
+    'both each few more most other some such no nor not only own same so than '
+    'too very s t can will just don should now d ll m o re ve y'.split()
+)
+
+
 def _clean_message(message: str) -> str:
-    '''Lowercases and removes non-letter characters from a single message.'''
-    return re.sub(r'[^a-z\s]', '', message.lower())
+    '''Lowercases, removes non-letter characters, and strips stop words.'''
+    text = re.sub(r'[^a-z\s]', '', message.lower())
+    return ' '.join(w for w in text.split() if w not in STOP_WORDS)
 
 
 def clean_text(df: pd.DataFrame, col: str) -> pd.DataFrame:
