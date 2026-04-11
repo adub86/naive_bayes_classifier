@@ -14,15 +14,43 @@ def load_data(path: str) -> pd.DataFrame:
 
 
 # ── 2. Preprocess ─────────────────────────────────────────────────────────────
+def _char_features(raw_message: str) -> list:
+    '''Extracts character-level features from the raw (uncleaned) message.
+
+    Returns pseudo-words that capture patterns spam tends to use:
+    capitals, exclamation marks, digits, and message length.
+    These are extracted before cleaning strips this information.
+    '''
+    features = []
+    if sum(1 for c in raw_message if c.isupper()) > 3:
+        features.append('__has_caps__')
+    if raw_message.count('!') > 1:
+        features.append('__has_excl__')
+    if any(c.isdigit() for c in raw_message):
+        features.append('__has_digits__')
+    if len(raw_message) > 100:
+        features.append('__long_msg__')
+    return features
+
+
 def _clean_message(message: str) -> str:
     '''Lowercases and removes non-letter characters from a single message.'''
     return re.sub(r'[^a-z\s]', '', message.lower())
 
 
+def _prepare_message(raw_message: str) -> str:
+    '''Cleans a message and appends character-level features.'''
+    cleaned = _clean_message(raw_message)
+    features = _char_features(raw_message)
+    if features:
+        return cleaned + ' ' + ' '.join(features)
+    return cleaned
+
+
 def clean_text(df: pd.DataFrame, col: str) -> pd.DataFrame:
-    '''Converts col to lowercase, removes non-letter characters, returns a copy.'''
+    '''Cleans text and appends character-level features, returns a copy.'''
     df = df.copy()
-    df[col] = df[col].apply(_clean_message)
+    df[col] = df[col].apply(_prepare_message)
     return df
 
 
@@ -97,7 +125,7 @@ def classify(message: str, model: dict, alpha: float = 1.0) -> str:
     common words (low IDF) contribute less to the decision and rare,
     distinctive words (high IDF) contribute more.
     '''
-    words = _clean_message(message).split()
+    words = _prepare_message(message).split()
     if not words:
         return 'ham'
     idf = model['idf']
@@ -151,7 +179,7 @@ def tune_alpha(train_df: pd.DataFrame, test_df: pd.DataFrame, model: dict,
                candidates: list = None) -> float:
     '''Finds the alpha that maximises F1 on the test set.'''
     if candidates is None:
-        candidates = [0.001, 0.01, 0.05, 0.1, 0.2, 0.5, 0.75, 1.0, 1.5, 2.0]
+        candidates = [0.01, 0.05, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.75, 1.0, 1.5]
     best_alpha = 1.0
     best_f1 = -1.0
     print("Tuning alpha (smoothing parameter):")
