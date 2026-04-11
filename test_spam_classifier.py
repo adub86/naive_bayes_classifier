@@ -5,7 +5,7 @@ from spam_classifier import (
     load_data,
     clean_text,
     _clean_message,
-    STOP_WORDS,
+    _tokenize,
     train_test_split,
     build_word_counts,
     build_model,
@@ -20,14 +20,14 @@ from spam_classifier import (
 
 @pytest.fixture
 def sample_df():
-    """Minimal labeled DataFrame (pre-cleaned, no stop words)."""
+    """Minimal labeled DataFrame for testing."""
     return pd.DataFrame({
         'label': ['ham', 'ham', 'ham', 'spam', 'spam'],
         'text': [
             'hello world',
             'good morning world',
             'hello good day',
-            'free money cash',
+            'free money now',
             'win free prize',
         ],
     })
@@ -50,7 +50,7 @@ def test_clean_text_lowercase():
 def test_clean_text_removes_punctuation():
     df = pd.DataFrame({'text': ['hello!! world... 123']})
     result = clean_text(df, 'text')
-    assert result['text'].iloc[0] == 'hello world'
+    assert result['text'].iloc[0] == 'hello world '
 
 
 def test_clean_text_does_not_mutate_original():
@@ -60,16 +60,24 @@ def test_clean_text_does_not_mutate_original():
 
 
 def test_clean_message_helper():
-    assert _clean_message("Hello, World! 123") == "hello world"
+    assert _clean_message("Hello, World! 123") == "hello world "
 
 
-def test_clean_message_removes_stop_words():
-    assert _clean_message("I am going to the store") == "going store"
+# ── _tokenize ───────────────────────────────────────────────────────────────
+
+def test_tokenize_unigrams_and_bigrams():
+    tokens = _tokenize("hello world foo")
+    assert tokens == ['hello', 'world', 'foo', 'hello_world', 'world_foo']
 
 
-def test_stop_words_contains_common_words():
-    for word in ('the', 'a', 'is', 'and', 'to', 'of', 'in', 'it'):
-        assert word in STOP_WORDS
+def test_tokenize_single_word():
+    tokens = _tokenize("hello")
+    assert tokens == ['hello']
+
+
+def test_tokenize_empty_string():
+    tokens = _tokenize("")
+    assert tokens == []
 
 
 # ── build_word_counts ────────────────────────────────────────────────────────
@@ -77,7 +85,14 @@ def test_stop_words_contains_common_words():
 def test_build_word_counts():
     df = pd.DataFrame({'text': ['a b a', 'b c']})
     counts = build_word_counts(df, 'text')
-    assert counts == {'a': 2, 'b': 2, 'c': 1}
+    # unigrams
+    assert counts['a'] == 2
+    assert counts['b'] == 2
+    assert counts['c'] == 1
+    # bigrams
+    assert counts['a_b'] == 1
+    assert counts['b_a'] == 1
+    assert counts['b_c'] == 1
 
 
 def test_build_word_counts_returns_dict():

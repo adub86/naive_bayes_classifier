@@ -14,23 +14,9 @@ def load_data(path: str) -> pd.DataFrame:
 
 
 # ── 2. Preprocess ─────────────────────────────────────────────────────────────
-STOP_WORDS = frozenset(
-    'i me my myself we our ours ourselves you your yours yourself yourselves '
-    'he him his himself she her hers herself it its itself they them their '
-    'theirs themselves what which who whom this that these those am is are was '
-    'were be been being have has had having do does did doing a an the and but '
-    'if or because as until while of at by for with about against between '
-    'through during before after above below to from up down in out on off '
-    'over under again further then once here there when where why how all any '
-    'both each few more most other some such no nor not only own same so than '
-    'too very s t can will just don should now d ll m o re ve y'.split()
-)
-
-
 def _clean_message(message: str) -> str:
-    '''Lowercases, removes non-letter characters, and strips stop words.'''
-    text = re.sub(r'[^a-z\s]', '', message.lower())
-    return ' '.join(w for w in text.split() if w not in STOP_WORDS)
+    '''Lowercases and removes non-letter characters from a single message.'''
+    return re.sub(r'[^a-z\s]', '', message.lower())
 
 
 def clean_text(df: pd.DataFrame, col: str) -> pd.DataFrame:
@@ -49,11 +35,18 @@ def train_test_split(df: pd.DataFrame, train_frac: float = 0.8, random_state: in
 
 
 # ── 4. Build word counts ──────────────────────────────────────────────────────
+def _tokenize(text: str) -> list:
+    '''Splits text into unigrams and bigrams (adjacent word pairs).'''
+    words = text.split()
+    bigrams = [f"{words[i]}_{words[i+1]}" for i in range(len(words) - 1)]
+    return words + bigrams
+
+
 def build_word_counts(df: pd.DataFrame, col: str) -> dict:
-    '''Builds a word frequency dictionary from a text column.'''
+    '''Builds a frequency dictionary of unigrams and bigrams from a text column.'''
     counts: Counter = Counter()
     for row in df[col]:
-        counts.update(row.split())
+        counts.update(_tokenize(row))
     return dict(counts)
 
 
@@ -86,12 +79,12 @@ def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int) -> flo
 
 def classify(message: str, model: dict) -> str:
     '''Classifies a message as spam or ham using Naive Bayes with Laplace smoothing.'''
-    words = _clean_message(message).split()
-    if not words:
+    tokens = _tokenize(_clean_message(message))
+    if not tokens:
         return 'ham'
     log_prob_spam = math.log(model['p_spam'])
     log_prob_ham  = math.log(model['p_ham'])
-    for word in words:
+    for word in tokens:
         log_prob_spam += math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size']))
         log_prob_ham  += math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size']))
     return 'spam' if log_prob_spam > log_prob_ham else 'ham'
