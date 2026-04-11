@@ -10,12 +10,17 @@ A Naive Bayes spam classifier built from scratch using Python and pandas to lear
 - Word frequencies are counted separately for spam and ham
 - Laplace smoothing handles unseen words
 - Log probabilities avoid numerical underflow
+- IDF weighting reduces the influence of common words and boosts rare, distinctive ones
 - 80/20 train/test split for honest evaluation
 
 ## Results
-- Overall accuracy: 97.3%
-- Spam recall: 92.0%
-- Ham recall: 98.1%
+
+| Metric    | Train  | Test   |
+|-----------|--------|--------|
+| Accuracy  | 97.1%  | 96.8%  |
+| Precision | 82.5%  | 84.2%  |
+| Recall    | 99.2%  | 94.9%  |
+| F1 Score  | 90.1%  | 89.2%  |
 
 ## Setup
 
@@ -30,5 +35,11 @@ uv sync
 Place `spam.csv` in the project folder, then run:
 
 ```bash
-uv run spam_classifier.py
+uv run python spam_classifier.py
+```
+
+## Tests
+
+```bash
+uv run pytest
 ```
