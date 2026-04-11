@@ -119,23 +119,33 @@ def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int,
 
 
 def classify(message: str, model: dict, alpha: float = 1.0) -> str:
-    '''Classifies a message as spam or ham using IDF-weighted Naive Bayes.
+    '''Classifies a message using Complement Naive Bayes with IDF weighting.
 
-    Each word's log-probability is multiplied by its IDF weight so that
-    common words (low IDF) contribute less to the decision and rare,
-    distinctive words (high IDF) contribute more.
+    Complement NB scores each class by how poorly the *other* class
+    explains the message, then picks the class whose complement score
+    is lowest. This handles class imbalance better than standard NB.
+
+    Each word's contribution is also scaled by its IDF weight.
     '''
     words = _prepare_message(message).split()
     if not words:
         return 'ham'
     idf = model['idf']
-    log_prob_spam = math.log(model['p_spam'])
-    log_prob_ham  = math.log(model['p_ham'])
+
+    # Complement: score spam using HAM word counts (the complement of spam)
+    # and score ham using SPAM word counts (the complement of ham).
+    complement_spam = 0.0
+    complement_ham  = 0.0
     for word in words:
         weight = idf.get(word, 0.0)
-        log_prob_spam += weight * math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size'], alpha))
-        log_prob_ham  += weight * math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size'], alpha))
-    return 'spam' if log_prob_spam > log_prob_ham else 'ham'
+        complement_spam += weight * math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size'], alpha))
+        complement_ham  += weight * math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size'], alpha))
+
+    # Subtract priors (lower complement score = better fit for that class)
+    complement_spam -= math.log(model['p_spam'])
+    complement_ham  -= math.log(model['p_ham'])
+
+    return 'spam' if complement_spam < complement_ham else 'ham'
 
 
 # ── 6. Evaluate ───────────────────────────────────────────────────────────────

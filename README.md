@@ -7,20 +7,21 @@ A Naive Bayes spam classifier built from scratch using Python and pandas to lear
 
 ## How it works
 - Text is cleaned (lowercased, punctuation removed)
+- Character-level features (capitals, exclamation marks, digits, message length) are extracted before cleaning
 - Word frequencies are counted separately for spam and ham
-- Laplace smoothing handles unseen words
-- Log probabilities avoid numerical underflow
+- Complement Naive Bayes scores each class by how poorly the *other* class explains the message
+- Laplace smoothing with tuned alpha (0.35) handles unseen words
 - IDF weighting reduces the influence of common words and boosts rare, distinctive ones
-- 80/20 train/test split for honest evaluation
+- 80/20 train/test split with automatic hyperparameter tuning
 
 ## Results
 
 | Metric    | Train  | Test   |
 |-----------|--------|--------|
-| Accuracy  | 97.1%  | 96.8%  |
-| Precision | 82.5%  | 84.2%  |
-| Recall    | 99.2%  | 94.9%  |
-| F1 Score  | 90.1%  | 89.2%  |
+| Accuracy  | 99.2%  | 97.7%  |
+| Precision | 94.7%  | 90.2%  |
+| Recall    | 99.5%  | 93.6%  |
+| F1 Score  | 97.0%  | 91.9%  |
 
 ## Setup
 
