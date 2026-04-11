@@ -43,6 +43,20 @@ def build_word_counts(df: pd.DataFrame, col: str) -> dict:
     return dict(counts)
 
 
+def compute_idf(df: pd.DataFrame, col: str) -> dict:
+    '''Computes inverse document frequency for each word in the corpus.
+
+    IDF(word) = log(N / df(word)), where N is the total number of
+    documents and df(word) is how many documents contain the word.
+    Rare words get high scores; common words get low scores.
+    '''
+    n_docs = len(df)
+    doc_freq: Counter = Counter()
+    for row in df[col]:
+        doc_freq.update(set(row.split()))
+    return {word: math.log(n_docs / count) for word, count in doc_freq.items()}
+
+
 def build_model(train_df: pd.DataFrame) -> dict:
     '''Builds all counts and priors needed for classification.'''
     if train_df.empty:
@@ -61,6 +75,7 @@ def build_model(train_df: pd.DataFrame) -> dict:
         'vocab_size'  : len(set(spam_dict.keys()) | set(ham_dict.keys())),
         'p_spam'      : spam_df.shape[0] / train_df.shape[0],
         'p_ham'       : ham_df.shape[0]  / train_df.shape[0],
+        'idf'         : compute_idf(train_df, 'text'),
     }
 
 
@@ -71,15 +86,22 @@ def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int) -> flo
 
 
 def classify(message: str, model: dict) -> str:
-    '''Classifies a message as spam or ham using Naive Bayes with Laplace smoothing.'''
+    '''Classifies a message as spam or ham using IDF-weighted Naive Bayes.
+
+    Each word's log-probability is multiplied by its IDF weight so that
+    common words (low IDF) contribute less to the decision and rare,
+    distinctive words (high IDF) contribute more.
+    '''
     words = _clean_message(message).split()
     if not words:
         return 'ham'
+    idf = model['idf']
     log_prob_spam = math.log(model['p_spam'])
     log_prob_ham  = math.log(model['p_ham'])
     for word in words:
-        log_prob_spam += math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size']))
-        log_prob_ham  += math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size']))
+        weight = idf.get(word, 0.0)
+        log_prob_spam += weight * math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size']))
+        log_prob_ham  += weight * math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size']))
     return 'spam' if log_prob_spam > log_prob_ham else 'ham'
 
 
