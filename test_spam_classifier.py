@@ -5,7 +5,6 @@ from spam_classifier import (
     load_data,
     clean_text,
     _clean_message,
-    _tokenize,
     train_test_split,
     build_word_counts,
     build_model,
@@ -63,36 +62,12 @@ def test_clean_message_helper():
     assert _clean_message("Hello, World! 123") == "hello world "
 
 
-# ── _tokenize ───────────────────────────────────────────────────────────────
-
-def test_tokenize_unigrams_and_bigrams():
-    tokens = _tokenize("hello world foo")
-    assert tokens == ['hello', 'world', 'foo', 'hello_world', 'world_foo']
-
-
-def test_tokenize_single_word():
-    tokens = _tokenize("hello")
-    assert tokens == ['hello']
-
-
-def test_tokenize_empty_string():
-    tokens = _tokenize("")
-    assert tokens == []
-
-
 # ── build_word_counts ────────────────────────────────────────────────────────
 
 def test_build_word_counts():
     df = pd.DataFrame({'text': ['a b a', 'b c']})
     counts = build_word_counts(df, 'text')
-    # unigrams
-    assert counts['a'] == 2
-    assert counts['b'] == 2
-    assert counts['c'] == 1
-    # bigrams
-    assert counts['a_b'] == 1
-    assert counts['b_a'] == 1
-    assert counts['b_c'] == 1
+    assert counts == {'a': 2, 'b': 2, 'c': 1}
 
 
 def test_build_word_counts_returns_dict():

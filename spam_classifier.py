@@ -35,18 +35,11 @@ def train_test_split(df: pd.DataFrame, train_frac: float = 0.8, random_state: in
 
 
 # ── 4. Build word counts ──────────────────────────────────────────────────────
-def _tokenize(text: str) -> list:
-    '''Splits text into unigrams and bigrams (adjacent word pairs).'''
-    words = text.split()
-    bigrams = [f"{words[i]}_{words[i+1]}" for i in range(len(words) - 1)]
-    return words + bigrams
-
-
 def build_word_counts(df: pd.DataFrame, col: str) -> dict:
-    '''Builds a frequency dictionary of unigrams and bigrams from a text column.'''
+    '''Builds a word frequency dictionary from a text column.'''
     counts: Counter = Counter()
     for row in df[col]:
-        counts.update(_tokenize(row))
+        counts.update(row.split())
     return dict(counts)
 
 
@@ -79,12 +72,12 @@ def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int) -> flo
 
 def classify(message: str, model: dict) -> str:
     '''Classifies a message as spam or ham using Naive Bayes with Laplace smoothing.'''
-    tokens = _tokenize(_clean_message(message))
-    if not tokens:
+    words = _clean_message(message).split()
+    if not words:
         return 'ham'
     log_prob_spam = math.log(model['p_spam'])
     log_prob_ham  = math.log(model['p_ham'])
-    for word in tokens:
+    for word in words:
         log_prob_spam += math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size']))
         log_prob_ham  += math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size']))
     return 'spam' if log_prob_spam > log_prob_ham else 'ham'
