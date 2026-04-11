@@ -1,5 +1,6 @@
 import re
 import math
+from collections import Counter
 import pandas as pd
 
 
@@ -7,15 +8,21 @@ import pandas as pd
 def load_data(path: str) -> pd.DataFrame:
     '''Loads and renames the SMS spam dataset.'''
     df = pd.read_csv(path, encoding="latin-1")
+    if not {'v1', 'v2'}.issubset(df.columns):
+        raise ValueError(f"Expected columns 'v1' and 'v2', got: {list(df.columns)}")
     return df[['v1', 'v2']].rename(columns={'v1': 'label', 'v2': 'text'})
 
 
 # ── 2. Preprocess ─────────────────────────────────────────────────────────────
+def _clean_message(message: str) -> str:
+    '''Lowercases and removes non-letter characters from a single message.'''
+    return re.sub(r'[^a-z\s]', '', message.lower())
+
+
 def clean_text(df: pd.DataFrame, col: str) -> pd.DataFrame:
     '''Converts col to lowercase, removes non-letter characters, returns a copy.'''
     df = df.copy()
-    df[col] = df[col].str.lower()
-    df[col] = df[col].apply(lambda x: re.sub(r'[^a-z\s]', '', x))
+    df[col] = df[col].apply(_clean_message)
     return df
 
 
@@ -30,15 +37,16 @@ def train_test_split(df: pd.DataFrame, train_frac: float = 0.8, random_state: in
 # ── 4. Build word counts ──────────────────────────────────────────────────────
 def build_word_counts(df: pd.DataFrame, col: str) -> dict:
     '''Builds a word frequency dictionary from a text column.'''
-    counts = {}
+    counts: Counter = Counter()
     for row in df[col]:
-        for word in row.split():
-            counts[word] = counts.get(word, 0) + 1
-    return counts
+        counts.update(row.split())
+    return dict(counts)
 
 
 def build_model(train_df: pd.DataFrame) -> dict:
     '''Builds all counts and priors needed for classification.'''
+    if train_df.empty:
+        raise ValueError("Training data is empty.")
     spam_df = train_df[train_df['label'] == 'spam']
     ham_df  = train_df[train_df['label'] == 'ham']
 
@@ -64,7 +72,9 @@ def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int) -> flo
 
 def classify(message: str, model: dict) -> str:
     '''Classifies a message as spam or ham using Naive Bayes with Laplace smoothing.'''
-    words = message.lower().split()
+    words = _clean_message(message).split()
+    if not words:
+        return 'ham'
     log_prob_spam = math.log(model['p_spam'])
     log_prob_ham  = math.log(model['p_ham'])
     for word in words:
@@ -74,18 +84,40 @@ def classify(message: str, model: dict) -> str:
 
 
 # ── 6. Evaluate ───────────────────────────────────────────────────────────────
-def evaluate(df: pd.DataFrame, model: dict) -> None:
-    '''Prints overall accuracy, spam recall, and ham recall.'''
+def confusion_matrix(df: pd.DataFrame, model: dict) -> dict:
+    '''Returns TP, FP, TN, FN counts for spam (positive class) vs ham (negative).'''
     df = df.copy()
     df['predicted'] = df['text'].apply(lambda x: classify(x, model))
 
-    overall  = sum(df['predicted'] == df['label']) / df.shape[0]
-    spam_rec = sum(df[df['label']=='spam']['predicted'] == 'spam') / sum(df['label'] == 'spam')
-    ham_rec  = sum(df[df['label']=='ham']['predicted']  == 'ham')  / sum(df['label'] == 'ham')
+    tp = int(sum((df['label'] == 'spam') & (df['predicted'] == 'spam')))
+    fp = int(sum((df['label'] == 'ham')  & (df['predicted'] == 'spam')))
+    tn = int(sum((df['label'] == 'ham')  & (df['predicted'] == 'ham')))
+    fn = int(sum((df['label'] == 'spam') & (df['predicted'] == 'ham')))
 
-    print(f"Overall accuracy : {overall:.1%}")
-    print(f"Spam recall      : {spam_rec:.1%}")
-    print(f"Ham recall       : {ham_rec:.1%}")
+    return {'tp': tp, 'fp': fp, 'tn': tn, 'fn': fn}
+
+
+def evaluate(df: pd.DataFrame, model: dict) -> dict:
+    '''Prints accuracy, precision, recall, F1, and a confusion matrix table.'''
+    cm = confusion_matrix(df, model)
+    tp, fp, tn, fn = cm['tp'], cm['fp'], cm['tn'], cm['fn']
+
+    accuracy  = (tp + tn) / (tp + fp + tn + fn)
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall    = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1        = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+
+    print(f"Accuracy  : {accuracy:.1%}")
+    print(f"Precision : {precision:.1%}")
+    print(f"Recall    : {recall:.1%}")
+    print(f"F1 Score  : {f1:.1%}")
+    print()
+    print("Confusion Matrix:")
+    print(f"                 Predicted Ham  Predicted Spam")
+    print(f"  Actual Ham     {tn:>12}  {fp:>14}")
+    print(f"  Actual Spam    {fn:>12}  {tp:>14}")
+
+    return {'accuracy': accuracy, 'precision': precision, 'recall': recall, 'f1': f1, **cm}
 
 
 # ── 7. Main ───────────────────────────────────────────────────────────────────
