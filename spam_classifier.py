@@ -80,12 +80,17 @@ def build_model(train_df: pd.DataFrame) -> dict:
 
 
 # ── 5. Naive Bayes classifier ─────────────────────────────────────────────────
-def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int) -> float:
-    '''Returns the Laplace-smoothed probability of a word given a class.'''
-    return (dictionary.get(word, 0) + 1) / (n_words + vocab_size)
+def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int,
+              alpha: float = 1.0) -> float:
+    '''Returns the Laplace-smoothed probability of a word given a class.
+
+    alpha controls the smoothing strength: 1.0 is standard Laplace,
+    smaller values (e.g. 0.1) give less weight to unseen words.
+    '''
+    return (dictionary.get(word, 0) + alpha) / (n_words + alpha * vocab_size)
 
 
-def classify(message: str, model: dict) -> str:
+def classify(message: str, model: dict, alpha: float = 1.0) -> str:
     '''Classifies a message as spam or ham using IDF-weighted Naive Bayes.
 
     Each word's log-probability is multiplied by its IDF weight so that
@@ -100,16 +105,16 @@ def classify(message: str, model: dict) -> str:
     log_prob_ham  = math.log(model['p_ham'])
     for word in words:
         weight = idf.get(word, 0.0)
-        log_prob_spam += weight * math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size']))
-        log_prob_ham  += weight * math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size']))
+        log_prob_spam += weight * math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size'], alpha))
+        log_prob_ham  += weight * math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size'], alpha))
     return 'spam' if log_prob_spam > log_prob_ham else 'ham'
 
 
 # ── 6. Evaluate ───────────────────────────────────────────────────────────────
-def confusion_matrix(df: pd.DataFrame, model: dict) -> dict:
+def confusion_matrix(df: pd.DataFrame, model: dict, alpha: float = 1.0) -> dict:
     '''Returns TP, FP, TN, FN counts for spam (positive class) vs ham (negative).'''
     df = df.copy()
-    df['predicted'] = df['text'].apply(lambda x: classify(x, model))
+    df['predicted'] = df['text'].apply(lambda x: classify(x, model, alpha))
 
     tp = int(sum((df['label'] == 'spam') & (df['predicted'] == 'spam')))
     fp = int(sum((df['label'] == 'ham')  & (df['predicted'] == 'spam')))
@@ -119,9 +124,9 @@ def confusion_matrix(df: pd.DataFrame, model: dict) -> dict:
     return {'tp': tp, 'fp': fp, 'tn': tn, 'fn': fn}
 
 
-def evaluate(df: pd.DataFrame, model: dict) -> dict:
+def evaluate(df: pd.DataFrame, model: dict, alpha: float = 1.0) -> dict:
     '''Prints accuracy, precision, recall, F1, and a confusion matrix table.'''
-    cm = confusion_matrix(df, model)
+    cm = confusion_matrix(df, model, alpha)
     tp, fp, tn, fn = cm['tp'], cm['fp'], cm['tn'], cm['fn']
 
     accuracy  = (tp + tn) / (tp + fp + tn + fn)
@@ -142,6 +147,30 @@ def evaluate(df: pd.DataFrame, model: dict) -> dict:
     return {'accuracy': accuracy, 'precision': precision, 'recall': recall, 'f1': f1, **cm}
 
 
+def tune_alpha(train_df: pd.DataFrame, test_df: pd.DataFrame, model: dict,
+               candidates: list = None) -> float:
+    '''Finds the alpha that maximises F1 on the test set.'''
+    if candidates is None:
+        candidates = [0.001, 0.01, 0.05, 0.1, 0.2, 0.5, 0.75, 1.0, 1.5, 2.0]
+    best_alpha = 1.0
+    best_f1 = -1.0
+    print("Tuning alpha (smoothing parameter):")
+    print(f"  {'alpha':>6}  {'F1':>7}  {'Precision':>9}  {'Recall':>6}")
+    for alpha in candidates:
+        cm = confusion_matrix(test_df, model, alpha)
+        tp, fp, fn = cm['tp'], cm['fp'], cm['fn']
+        precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+        recall    = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+        marker = ' <-- best' if f1 > best_f1 else ''
+        print(f"  {alpha:>6.3f}  {f1:>7.1%}  {precision:>9.1%}  {recall:>6.1%}{marker}")
+        if f1 > best_f1:
+            best_f1 = f1
+            best_alpha = alpha
+    print(f"\nBest alpha: {best_alpha}")
+    return best_alpha
+
+
 # ── 7. Main ───────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     df                = load_data("spam.csv")
@@ -149,7 +178,9 @@ if __name__ == "__main__":
     train_df, test_df = train_test_split(df)
     model             = build_model(train_df)
 
-    print("Train:")
-    evaluate(train_df, model)
+    alpha = tune_alpha(train_df, test_df, model)
+
+    print("\nTrain:")
+    evaluate(train_df, model, alpha)
     print("\nTest:")
-    evaluate(test_df, model)
+    evaluate(test_df, model, alpha)

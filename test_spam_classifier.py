@@ -13,6 +13,7 @@ from spam_classifier import (
     classify,
     confusion_matrix,
     evaluate,
+    tune_alpha,
 )
 
 
@@ -113,6 +114,20 @@ def test_word_prob_unknown_word():
     dictionary = {'cat': 3, 'dog': 2}
     result = word_prob('fish', dictionary, n_words=5, vocab_size=10)
     assert result == pytest.approx(1 / 15)
+
+
+def test_word_prob_custom_alpha():
+    dictionary = {'cat': 3}
+    # alpha=0.5: (3 + 0.5) / (3 + 0.5 * 1) = 3.5 / 3.5 = 1.0
+    result = word_prob('cat', dictionary, n_words=3, vocab_size=1, alpha=0.5)
+    assert result == pytest.approx(3.5 / 3.5)
+
+
+def test_word_prob_small_alpha_unseen():
+    dictionary = {'cat': 3}
+    # alpha=0.1, unseen word: (0 + 0.1) / (3 + 0.1 * 1) = 0.1 / 3.1
+    result = word_prob('dog', dictionary, n_words=3, vocab_size=1, alpha=0.1)
+    assert result == pytest.approx(0.1 / 3.1)
 
 
 # ── classify ─────────────────────────────────────────────────────────────────
@@ -249,3 +264,16 @@ def test_evaluate_perfect_scores():
     assert result['precision'] == pytest.approx(1.0)
     assert result['recall'] == pytest.approx(1.0)
     assert result['f1'] == pytest.approx(1.0)
+
+
+# ── tune_alpha ──────────────────────────────────────────────────────────────
+
+def test_tune_alpha_returns_best(sample_df, sample_model):
+    train, test = train_test_split(sample_df, train_frac=0.6)
+    alpha = tune_alpha(train, test, sample_model, candidates=[0.1, 0.5, 1.0])
+    assert alpha in (0.1, 0.5, 1.0)
+
+
+def test_tune_alpha_picks_from_candidates(sample_df, sample_model):
+    alpha = tune_alpha(sample_df, sample_df, sample_model, candidates=[0.01, 1.0])
+    assert alpha in (0.01, 1.0)
