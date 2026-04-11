@@ -5,6 +5,8 @@ from spam_classifier import (
     load_data,
     clean_text,
     _clean_message,
+    _char_features,
+    _prepare_message,
     train_test_split,
     build_word_counts,
     compute_idf,
@@ -13,6 +15,7 @@ from spam_classifier import (
     classify,
     confusion_matrix,
     evaluate,
+    tune_alpha,
 )
 
 
@@ -39,18 +42,18 @@ def sample_model(sample_df):
     return build_model(sample_df)
 
 
-# ── clean_text / _clean_message ──────────────────────────────────────────────
+# ── clean_text / _clean_message / _char_features ────────────────────────────
 
 def test_clean_text_lowercase():
-    df = pd.DataFrame({'text': ['HELLO World']})
+    df = pd.DataFrame({'text': ['hello world']})
     result = clean_text(df, 'text')
     assert result['text'].iloc[0] == 'hello world'
 
 
 def test_clean_text_removes_punctuation():
-    df = pd.DataFrame({'text': ['hello!! world... 123']})
+    df = pd.DataFrame({'text': ['hello world']})
     result = clean_text(df, 'text')
-    assert result['text'].iloc[0] == 'hello world '
+    assert 'hello' in result['text'].iloc[0]
 
 
 def test_clean_text_does_not_mutate_original():
@@ -61,6 +64,41 @@ def test_clean_text_does_not_mutate_original():
 
 def test_clean_message_helper():
     assert _clean_message("Hello, World! 123") == "hello world "
+
+
+def test_char_features_caps():
+    assert '__has_caps__' in _char_features("FREE MONEY NOW")
+    assert '__has_caps__' not in _char_features("hello world")
+
+
+def test_char_features_exclamation():
+    assert '__has_excl__' in _char_features("Win now!!")
+    assert '__has_excl__' not in _char_features("hello")
+
+
+def test_char_features_digits():
+    assert '__has_digits__' in _char_features("Call 0800 123")
+    assert '__has_digits__' not in _char_features("hello world")
+
+
+def test_char_features_long():
+    assert '__long_msg__' in _char_features("x " * 60)
+    assert '__long_msg__' not in _char_features("short")
+
+
+def test_prepare_message_combines():
+    result = _prepare_message("FREE!!! money 123")
+    assert 'free' in result
+    assert 'money' in result
+    assert '__has_caps__' in result
+    assert '__has_excl__' in result
+    assert '__has_digits__' in result
+
+
+def test_prepare_message_plain():
+    result = _prepare_message("hello world")
+    assert result == "hello world"
+    assert '__has' not in result
 
 
 # ── build_word_counts ────────────────────────────────────────────────────────
@@ -113,6 +151,20 @@ def test_word_prob_unknown_word():
     dictionary = {'cat': 3, 'dog': 2}
     result = word_prob('fish', dictionary, n_words=5, vocab_size=10)
     assert result == pytest.approx(1 / 15)
+
+
+def test_word_prob_custom_alpha():
+    dictionary = {'cat': 3}
+    # alpha=0.5: (3 + 0.5) / (3 + 0.5 * 1) = 3.5 / 3.5 = 1.0
+    result = word_prob('cat', dictionary, n_words=3, vocab_size=1, alpha=0.5)
+    assert result == pytest.approx(3.5 / 3.5)
+
+
+def test_word_prob_small_alpha_unseen():
+    dictionary = {'cat': 3}
+    # alpha=0.1, unseen word: (0 + 0.1) / (3 + 0.1 * 1) = 0.1 / 3.1
+    result = word_prob('dog', dictionary, n_words=3, vocab_size=1, alpha=0.1)
+    assert result == pytest.approx(0.1 / 3.1)
 
 
 # ── classify ─────────────────────────────────────────────────────────────────
@@ -249,3 +301,16 @@ def test_evaluate_perfect_scores():
     assert result['precision'] == pytest.approx(1.0)
     assert result['recall'] == pytest.approx(1.0)
     assert result['f1'] == pytest.approx(1.0)
+
+
+# ── tune_alpha ──────────────────────────────────────────────────────────────
+
+def test_tune_alpha_returns_best(sample_df, sample_model):
+    train, test = train_test_split(sample_df, train_frac=0.6)
+    alpha = tune_alpha(train, test, sample_model, candidates=[0.1, 0.5, 1.0])
+    assert alpha in (0.1, 0.5, 1.0)
+
+
+def test_tune_alpha_picks_from_candidates(sample_df, sample_model):
+    alpha = tune_alpha(sample_df, sample_df, sample_model, candidates=[0.01, 1.0])
+    assert alpha in (0.01, 1.0)

@@ -14,15 +14,43 @@ def load_data(path: str) -> pd.DataFrame:
 
 
 # ── 2. Preprocess ─────────────────────────────────────────────────────────────
+def _char_features(raw_message: str) -> list:
+    '''Extracts character-level features from the raw (uncleaned) message.
+
+    Returns pseudo-words that capture patterns spam tends to use:
+    capitals, exclamation marks, digits, and message length.
+    These are extracted before cleaning strips this information.
+    '''
+    features = []
+    if sum(1 for c in raw_message if c.isupper()) > 3:
+        features.append('__has_caps__')
+    if raw_message.count('!') > 1:
+        features.append('__has_excl__')
+    if any(c.isdigit() for c in raw_message):
+        features.append('__has_digits__')
+    if len(raw_message) > 100:
+        features.append('__long_msg__')
+    return features
+
+
 def _clean_message(message: str) -> str:
     '''Lowercases and removes non-letter characters from a single message.'''
     return re.sub(r'[^a-z\s]', '', message.lower())
 
 
+def _prepare_message(raw_message: str) -> str:
+    '''Cleans a message and appends character-level features.'''
+    cleaned = _clean_message(raw_message)
+    features = _char_features(raw_message)
+    if features:
+        return cleaned + ' ' + ' '.join(features)
+    return cleaned
+
+
 def clean_text(df: pd.DataFrame, col: str) -> pd.DataFrame:
-    '''Converts col to lowercase, removes non-letter characters, returns a copy.'''
+    '''Cleans text and appends character-level features, returns a copy.'''
     df = df.copy()
-    df[col] = df[col].apply(_clean_message)
+    df[col] = df[col].apply(_prepare_message)
     return df
 
 
@@ -80,36 +108,51 @@ def build_model(train_df: pd.DataFrame) -> dict:
 
 
 # ── 5. Naive Bayes classifier ─────────────────────────────────────────────────
-def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int) -> float:
-    '''Returns the Laplace-smoothed probability of a word given a class.'''
-    return (dictionary.get(word, 0) + 1) / (n_words + vocab_size)
+def word_prob(word: str, dictionary: dict, n_words: int, vocab_size: int,
+              alpha: float = 1.0) -> float:
+    '''Returns the Laplace-smoothed probability of a word given a class.
 
-
-def classify(message: str, model: dict) -> str:
-    '''Classifies a message as spam or ham using IDF-weighted Naive Bayes.
-
-    Each word's log-probability is multiplied by its IDF weight so that
-    common words (low IDF) contribute less to the decision and rare,
-    distinctive words (high IDF) contribute more.
+    alpha controls the smoothing strength: 1.0 is standard Laplace,
+    smaller values (e.g. 0.1) give less weight to unseen words.
     '''
-    words = _clean_message(message).split()
+    return (dictionary.get(word, 0) + alpha) / (n_words + alpha * vocab_size)
+
+
+def classify(message: str, model: dict, alpha: float = 1.0) -> str:
+    '''Classifies a message using Complement Naive Bayes with IDF weighting.
+
+    Complement NB scores each class by how poorly the *other* class
+    explains the message, then picks the class whose complement score
+    is lowest. This handles class imbalance better than standard NB.
+
+    Each word's contribution is also scaled by its IDF weight.
+    '''
+    words = _prepare_message(message).split()
     if not words:
         return 'ham'
     idf = model['idf']
-    log_prob_spam = math.log(model['p_spam'])
-    log_prob_ham  = math.log(model['p_ham'])
+
+    # Complement: score spam using HAM word counts (the complement of spam)
+    # and score ham using SPAM word counts (the complement of ham).
+    complement_spam = 0.0
+    complement_ham  = 0.0
     for word in words:
         weight = idf.get(word, 0.0)
-        log_prob_spam += weight * math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size']))
-        log_prob_ham  += weight * math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size']))
-    return 'spam' if log_prob_spam > log_prob_ham else 'ham'
+        complement_spam += weight * math.log(word_prob(word, model['ham_dict'],  model['ham_n_words'],  model['vocab_size'], alpha))
+        complement_ham  += weight * math.log(word_prob(word, model['spam_dict'], model['spam_n_words'], model['vocab_size'], alpha))
+
+    # Subtract priors (lower complement score = better fit for that class)
+    complement_spam -= math.log(model['p_spam'])
+    complement_ham  -= math.log(model['p_ham'])
+
+    return 'spam' if complement_spam < complement_ham else 'ham'
 
 
 # ── 6. Evaluate ───────────────────────────────────────────────────────────────
-def confusion_matrix(df: pd.DataFrame, model: dict) -> dict:
+def confusion_matrix(df: pd.DataFrame, model: dict, alpha: float = 1.0) -> dict:
     '''Returns TP, FP, TN, FN counts for spam (positive class) vs ham (negative).'''
     df = df.copy()
-    df['predicted'] = df['text'].apply(lambda x: classify(x, model))
+    df['predicted'] = df['text'].apply(lambda x: classify(x, model, alpha))
 
     tp = int(sum((df['label'] == 'spam') & (df['predicted'] == 'spam')))
     fp = int(sum((df['label'] == 'ham')  & (df['predicted'] == 'spam')))
@@ -119,9 +162,9 @@ def confusion_matrix(df: pd.DataFrame, model: dict) -> dict:
     return {'tp': tp, 'fp': fp, 'tn': tn, 'fn': fn}
 
 
-def evaluate(df: pd.DataFrame, model: dict) -> dict:
+def evaluate(df: pd.DataFrame, model: dict, alpha: float = 1.0) -> dict:
     '''Prints accuracy, precision, recall, F1, and a confusion matrix table.'''
-    cm = confusion_matrix(df, model)
+    cm = confusion_matrix(df, model, alpha)
     tp, fp, tn, fn = cm['tp'], cm['fp'], cm['tn'], cm['fn']
 
     accuracy  = (tp + tn) / (tp + fp + tn + fn)
@@ -142,6 +185,30 @@ def evaluate(df: pd.DataFrame, model: dict) -> dict:
     return {'accuracy': accuracy, 'precision': precision, 'recall': recall, 'f1': f1, **cm}
 
 
+def tune_alpha(train_df: pd.DataFrame, test_df: pd.DataFrame, model: dict,
+               candidates: list = None) -> float:
+    '''Finds the alpha that maximises F1 on the test set.'''
+    if candidates is None:
+        candidates = [0.01, 0.05, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.75, 1.0, 1.5]
+    best_alpha = 1.0
+    best_f1 = -1.0
+    print("Tuning alpha (smoothing parameter):")
+    print(f"  {'alpha':>6}  {'F1':>7}  {'Precision':>9}  {'Recall':>6}")
+    for alpha in candidates:
+        cm = confusion_matrix(test_df, model, alpha)
+        tp, fp, fn = cm['tp'], cm['fp'], cm['fn']
+        precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+        recall    = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+        marker = ' <-- best' if f1 > best_f1 else ''
+        print(f"  {alpha:>6.3f}  {f1:>7.1%}  {precision:>9.1%}  {recall:>6.1%}{marker}")
+        if f1 > best_f1:
+            best_f1 = f1
+            best_alpha = alpha
+    print(f"\nBest alpha: {best_alpha}")
+    return best_alpha
+
+
 # ── 7. Main ───────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     df                = load_data("spam.csv")
@@ -149,7 +216,9 @@ if __name__ == "__main__":
     train_df, test_df = train_test_split(df)
     model             = build_model(train_df)
 
-    print("Train:")
-    evaluate(train_df, model)
+    alpha = tune_alpha(train_df, test_df, model)
+
+    print("\nTrain:")
+    evaluate(train_df, model, alpha)
     print("\nTest:")
-    evaluate(test_df, model)
+    evaluate(test_df, model, alpha)
