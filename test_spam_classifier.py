@@ -7,6 +7,7 @@ from spam_classifier import (
     _clean_message,
     train_test_split,
     build_word_counts,
+    compute_idf,
     build_model,
     word_prob,
     classify,
@@ -74,6 +75,30 @@ def test_build_word_counts_returns_dict():
     df = pd.DataFrame({'text': ['hello']})
     counts = build_word_counts(df, 'text')
     assert type(counts) is dict
+
+
+# ── compute_idf ─────────────────────────────────────────────────────────────
+
+def test_compute_idf_rare_word_scores_higher():
+    """A word in 1 of 4 docs should have higher IDF than one in all 4."""
+    df = pd.DataFrame({'text': ['cat dog', 'cat bird', 'cat fish', 'cat frog']})
+    idf = compute_idf(df, 'text')
+    assert idf['dog'] > idf['cat']
+
+
+def test_compute_idf_universal_word_is_zero():
+    """A word in every document has IDF = log(N/N) = 0."""
+    df = pd.DataFrame({'text': ['hello world', 'hello foo', 'hello bar']})
+    idf = compute_idf(df, 'text')
+    assert idf['hello'] == pytest.approx(0.0)
+
+
+def test_compute_idf_formula():
+    """IDF = log(N / doc_freq). 'rare' appears in 1 of 4 docs → log(4/1)."""
+    df = pd.DataFrame({'text': ['common rare', 'common x', 'common y', 'common z']})
+    idf = compute_idf(df, 'text')
+    assert idf['rare'] == pytest.approx(math.log(4 / 1))
+    assert idf['common'] == pytest.approx(math.log(4 / 4))
 
 
 # ── word_prob ────────────────────────────────────────────────────────────────
@@ -175,7 +200,7 @@ def test_build_model_empty_data():
 def test_build_model_keys(sample_df):
     model = build_model(sample_df)
     expected_keys = {'spam_dict', 'ham_dict', 'spam_n_words', 'ham_n_words',
-                     'vocab_size', 'p_spam', 'p_ham'}
+                     'vocab_size', 'p_spam', 'p_ham', 'idf'}
     assert set(model.keys()) == expected_keys
 
 
